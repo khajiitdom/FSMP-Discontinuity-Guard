@@ -2,7 +2,6 @@
 
 #include "hdtConvertNi.h"
 #include "hdtDefaultBBP.h"
-#include "hdtDiscontinuityGuard.h"
 #include "hdtSkinnedMesh/hdtConeTwistConstraint.h"
 #include "hdtSkinnedMesh/hdtGeneric6DofConstraint.h"
 #include "hdtSkinnedMesh/hdtSkinnedMeshSystem.h"
@@ -25,7 +24,7 @@ namespace hdt
 		};
 
 		SkyrimSystem(RE::NiNode* skeleton);
-		~SkyrimSystem() override = default;
+		~SkyrimSystem() override;
 
 		SkinnedMeshBone* findBone(const RE::BSFixedString& name);
 		SkinnedMeshBody* findBody(const RE::BSFixedString& name);
@@ -47,8 +46,6 @@ namespace hdt
 		btTransform rootTransform() const;
 		const char* ownerName() const;
 		float absorbDiscontinuity(float timeStep);
-
-		DiscontinuityGuard m_discontinuityGuard;
 	};
 
 	class XMLReader;

@@ -27,6 +27,9 @@ namespace hdt
 		float settleTimeLimit = 1.5f;
 	};
 
+	// Kept outside SkyrimPhysicsWorld so its layout stays the same as in stock FSMP.
+	inline DiscontinuitySettings g_discontinuity;
+
 	// Watches one system's skeleton root and animated bones from read to read. The simulation turns
 	// every change of an animated bone into a velocity; a teleport, a placement after a loading screen or
 	// a swapped pose would become a sweep of the body through its own cloth, which then stays on the

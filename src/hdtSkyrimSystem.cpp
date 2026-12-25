@@ -5,7 +5,11 @@
 #include "Patterns/hdtPatternLibrary.h"
 #include "Patterns/hdtXmlPatternExpander.h"
 #include "XmlReader.h"
+#include "hdtDiscontinuityGuard.h"
 #include "hdtSkyrimPhysicsWorld.h"
+
+#include <mutex>
+#include <unordered_map>
 
 // F16C isn't supported on super old processors. AVX2+ (AVX processors can have it, but not guaranteed)
 #if defined(__AVX2__) || defined(__AVX512F__)
@@ -45,6 +49,42 @@ static void __float32(float* __restrict out, const uint16_t in)
 namespace hdt
 {
 	static constexpr float PI = 3.1415926535897932384626433832795f;
+
+	// Other SKSE plugins check the size of SkyrimSystem against stock FSMP and refuse to load when it
+	// differs, so the per-system guard state is stored beside the object instead of inside it.
+	static_assert(sizeof(SkyrimSystem) == 192);
+
+	namespace
+	{
+		struct GuardStore
+		{
+			std::mutex lock;
+			std::unordered_map<const SkyrimSystem*, DiscontinuityGuard> guards;
+		};
+
+		GuardStore& guardStore()
+		{
+			// Never destroyed: systems may still be released while the process is shutting down.
+			static auto* store = new GuardStore();
+			return *store;
+		}
+
+		// The reference stays valid until the system is destroyed: unordered_map does not move its
+		// elements when other systems are added or removed.
+		DiscontinuityGuard& guardFor(const SkyrimSystem* system)
+		{
+			auto& store = guardStore();
+			const std::lock_guard guard(store.lock);
+			return store.guards[system];
+		}
+	}
+
+	SkyrimSystem::~SkyrimSystem()
+	{
+		auto& store = guardStore();
+		const std::lock_guard guard(store.lock);
+		store.guards.erase(this);
+	}
 
 	btEmptyShape SkyrimSystemCreator::BoneTemplate::emptyShape[1];
 
@@ -158,11 +198,11 @@ namespace hdt
 		if (timeStep > RESET_PHYSICS && !this->block_resetting) {
 			timeStep = absorbDiscontinuity(timeStep);
 		} else {
-			m_discontinuityGuard.restart(rootTransform());
+			guardFor(this).restart(rootTransform());
 		}
 
-		if (fresh && SkyrimPhysicsWorld::get()->m_discontinuity.enabled) {
-			m_discontinuityGuard.settle();
+		if (fresh && g_discontinuity.enabled) {
+			guardFor(this).settle();
 			logger::debug("physics on {} ({} bones) started, held at rest until the pose settles", ownerName(), m_bones.size());
 		}
 
@@ -187,7 +227,7 @@ namespace hdt
 	{
 		using Action = DiscontinuityGuard::Action;
 
-		const auto finding = m_discontinuityGuard.inspect(m_bones, rootTransform(), timeStep, SkyrimPhysicsWorld::get()->m_discontinuity);
+		const auto finding = guardFor(this).inspect(m_bones, rootTransform(), timeStep, g_discontinuity);
 		if (finding.released) {
 			logger::debug("physics on {} ({} bones) released after {:.2f} s at rest (pose at {:.0f} units/s)", ownerName(), m_bones.size(), finding.heldFor, finding.poseSpeed);
 		}
